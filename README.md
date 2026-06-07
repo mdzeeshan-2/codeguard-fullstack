@@ -1,6 +1,6 @@
 # CodeGuard Fullstack
 
-A full-stack AI-powered code review platform built by **Md Zeeshan**.
+A full-stack AI-powered code review platform
 
 CodeGuard lets developers paste code, run automated review checks, simulate PR analysis, and view architecture/CI-CD guidance in one polished web app.
 
