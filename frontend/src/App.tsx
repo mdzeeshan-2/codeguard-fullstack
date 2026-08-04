@@ -51,7 +51,10 @@ interface ArchitectureNode {
 }
 
 const LANGUAGES: Language[] = ['JavaScript', 'Python', 'TypeScript', 'Go', 'Java', 'Rust', 'C++'];
-const API_BASE = import.meta.env.VITE_API_URL ?? '';
+// Local dev uses the Vite proxy (empty base); production falls back to the live API.
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  (window.location.hostname === 'localhost' ? '' : 'https://mdzeeshan-codeguard-api.vercel.app');
 
 const SAMPLE_CODE = `function processUserInput(input) {
   const query = "SELECT * FROM users WHERE id = " + input;
