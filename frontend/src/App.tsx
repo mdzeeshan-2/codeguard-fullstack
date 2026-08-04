@@ -844,7 +844,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-accent/10 py-6 text-center font-mono text-xs text-slate-600">
-        CodeGuard © 2025 — Built for portfolio showcase
+        CodeGuard © 2026 — Md Zeeshan
       </footer>
     </div>
   );
