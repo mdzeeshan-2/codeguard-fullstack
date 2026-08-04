@@ -13,9 +13,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  AI_PROVIDER: z.enum(['gateway', 'gemini', 'anthropic']).default('gateway'),
+  AI_PROVIDER: z.enum(['gateway', 'gemini', 'anthropic', 'llm7']).default('llm7'),
   AI_GATEWAY_API_KEY: z.string().optional(),
   GATEWAY_MODEL: z.string().default('openai/gpt-5.4'),
+  LLM7_MODEL: z.string().default('deepseek-v4-flash:0731'),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -53,34 +54,41 @@ function gatewayToken(): string {
 /**
  * Picks the first AI provider with working credentials.
  * Explicit AI_PROVIDER choice wins when its key is present.
- * Returns null when no credentials exist anywhere (demo mode).
+ * Falls back to llm7.io, which is free and needs no key at all,
+ * so real AI analysis is always available.
  */
-function resolveProvider(): AiProvider | null {
+function resolveProvider(): AiProvider {
   if (env.AI_PROVIDER === 'gemini' && !isPlaceholderKey(env.GEMINI_API_KEY)) return 'gemini';
   if (env.AI_PROVIDER === 'anthropic' && !isPlaceholderKey(env.ANTHROPIC_API_KEY)) return 'anthropic';
+  if (env.AI_PROVIDER === 'gateway' && gatewayToken().length > 10) return 'gateway';
+  if (env.AI_PROVIDER === 'llm7') return 'llm7';
   if (gatewayToken().length > 10) return 'gateway';
   if (!isPlaceholderKey(env.GEMINI_API_KEY)) return 'gemini';
   if (!isPlaceholderKey(env.ANTHROPIC_API_KEY)) return 'anthropic';
-  return null;
+  return 'llm7';
 }
 
 const activeProvider = resolveProvider();
 
-// Demo (mock) mode only when there are no AI credentials at all.
-// A configured provider always takes priority, even if DEMO_MODE=true is set.
-const demoMode = activeProvider === null;
+// llm7.io is keyless, so a live provider is always available; mock responses
+// are only used as a graceful fallback when the AI call itself fails.
+const demoMode = false;
 
 export const config = {
   port: env.PORT,
   nodeEnv: env.NODE_ENV,
   corsOrigin: env.CORS_ORIGIN,
-  aiProvider: (activeProvider ?? env.AI_PROVIDER) as AiProvider,
+  aiProvider: activeProvider,
   gateway: {
     get token() {
       return gatewayToken();
     },
     model: env.GATEWAY_MODEL,
     baseUrl: 'https://ai-gateway.vercel.sh/v1',
+  },
+  llm7: {
+    model: env.LLM7_MODEL,
+    baseUrl: 'https://api.llm7.io/v1',
   },
   gemini: {
     apiKey: env.GEMINI_API_KEY ?? '',

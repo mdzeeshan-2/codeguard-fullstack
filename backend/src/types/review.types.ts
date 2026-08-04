@@ -80,4 +80,4 @@ export interface ApiErrorResponse {
   };
 }
 
-export type AiProvider = 'gateway' | 'gemini' | 'anthropic';
+export type AiProvider = 'gateway' | 'gemini' | 'anthropic' | 'llm7';

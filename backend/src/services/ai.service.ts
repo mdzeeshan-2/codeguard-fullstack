@@ -86,6 +86,79 @@ async function callGateway(systemPrompt: string, userPrompt: string): Promise<Ai
   throw lastError instanceof Error ? lastError : new Error('All AI Gateway models failed');
 }
 
+/** Free keyless models on llm7.io, tried in order until one succeeds. */
+const LLM7_MODEL_CANDIDATES = [
+  config.llm7.model,
+  'deepseek-v4-flash:0731',
+  'codestral-latest',
+  'gpt-oss:20b',
+  'mistral-Nemo-Instruct-2407',
+  'minimax-m2.7',
+];
+
+async function callLlm7Model(
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<AiCompletionResult> {
+  const start = Date.now();
+
+  const response = await fetch(`${config.llm7.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      // llm7.io is free and keyless; any placeholder bearer token is accepted.
+      Authorization: 'Bearer unused',
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 4096,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`llm7 API error (${response.status}, model=${model}): ${errorBody.slice(0, 500)}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error(`Empty response from llm7 API (model=${model})`);
+  }
+
+  return {
+    content,
+    provider: 'llm7',
+    model,
+    latencyMs: Date.now() - start,
+  };
+}
+
+async function callLlm7(systemPrompt: string, userPrompt: string): Promise<AiCompletionResult> {
+  const models = [...new Set(LLM7_MODEL_CANDIDATES)];
+  let lastError: unknown;
+
+  for (const model of models) {
+    try {
+      return await callLlm7Model(model, systemPrompt, userPrompt);
+    } catch (err) {
+      lastError = err;
+      console.warn(`llm7 model ${model} failed, trying next.`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('All llm7 models failed');
+}
+
 async function callGemini(systemPrompt: string, userPrompt: string): Promise<AiCompletionResult> {
   const start = Date.now();
   const url = `${config.gemini.baseUrl}/models/${config.gemini.model}:generateContent?key=${config.gemini.apiKey}`;
@@ -172,7 +245,9 @@ export function createAiClient(): AiProviderClient {
       ? callAnthropic
       : config.aiProvider === 'gemini'
         ? callGemini
-        : callGateway;
+        : config.aiProvider === 'gateway'
+          ? callGateway
+          : callLlm7;
 
   return { complete };
 }
