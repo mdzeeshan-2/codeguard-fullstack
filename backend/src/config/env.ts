@@ -13,7 +13,9 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  AI_PROVIDER: z.enum(['gemini', 'anthropic']).default('gemini'),
+  AI_PROVIDER: z.enum(['gateway', 'gemini', 'anthropic']).default('gateway'),
+  AI_GATEWAY_API_KEY: z.string().optional(),
+  GATEWAY_MODEL: z.string().default('openai/gpt-5.4'),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -40,20 +42,46 @@ function isPlaceholderKey(key: string | undefined): boolean {
   return placeholders.some((p) => key.includes(p)) || key.length < 10;
 }
 
-function hasAiApiKey(): boolean {
-  if (env.AI_PROVIDER === 'anthropic') {
-    return !isPlaceholderKey(env.ANTHROPIC_API_KEY);
-  }
-  return !isPlaceholderKey(env.GEMINI_API_KEY);
+/**
+ * Vercel AI Gateway auth: an explicit AI_GATEWAY_API_KEY, or the OIDC token
+ * that Vercel injects into deployed functions automatically.
+ */
+function gatewayToken(): string {
+  return env.AI_GATEWAY_API_KEY ?? process.env.VERCEL_OIDC_TOKEN ?? '';
 }
 
-const demoMode = env.DEMO_MODE === true || (env.NODE_ENV === 'development' && !hasAiApiKey());
+/**
+ * Picks the first AI provider with working credentials.
+ * Explicit AI_PROVIDER choice wins when its key is present.
+ * Returns null when no credentials exist anywhere (demo mode).
+ */
+function resolveProvider(): AiProvider | null {
+  if (env.AI_PROVIDER === 'gemini' && !isPlaceholderKey(env.GEMINI_API_KEY)) return 'gemini';
+  if (env.AI_PROVIDER === 'anthropic' && !isPlaceholderKey(env.ANTHROPIC_API_KEY)) return 'anthropic';
+  if (gatewayToken().length > 10) return 'gateway';
+  if (!isPlaceholderKey(env.GEMINI_API_KEY)) return 'gemini';
+  if (!isPlaceholderKey(env.ANTHROPIC_API_KEY)) return 'anthropic';
+  return null;
+}
+
+const activeProvider = resolveProvider();
+
+// Demo (mock) mode only when there are no AI credentials at all.
+// A configured provider always takes priority, even if DEMO_MODE=true is set.
+const demoMode = activeProvider === null;
 
 export const config = {
   port: env.PORT,
   nodeEnv: env.NODE_ENV,
   corsOrigin: env.CORS_ORIGIN,
-  aiProvider: env.AI_PROVIDER as AiProvider,
+  aiProvider: (activeProvider ?? env.AI_PROVIDER) as AiProvider,
+  gateway: {
+    get token() {
+      return gatewayToken();
+    },
+    model: env.GATEWAY_MODEL,
+    baseUrl: 'https://ai-gateway.vercel.sh/v1',
+  },
   gemini: {
     apiKey: env.GEMINI_API_KEY ?? '',
     model: env.GEMINI_MODEL,
@@ -71,19 +99,12 @@ export const config = {
 
 export function validateAiConfig(): void {
   if (config.demoMode) {
-    console.warn('⚠️  CodeGuard running in DEMO mode — using mock AI responses. Set GEMINI_API_KEY for live analysis.');
+    console.warn(
+      '⚠️  CodeGuard running in DEMO mode — using mock AI responses. Deploy on Vercel (AI Gateway OIDC) or set AI_GATEWAY_API_KEY / GEMINI_API_KEY for live analysis.',
+    );
     return;
   }
-  if (config.aiProvider === 'gemini' && isPlaceholderKey(config.gemini.apiKey)) {
-    throw new Error(
-      'GEMINI_API_KEY is required when AI_PROVIDER=gemini. Get a free key at https://aistudio.google.com/apikey',
-    );
-  }
-  if (config.aiProvider === 'anthropic' && isPlaceholderKey(config.anthropic.apiKey)) {
-    throw new Error(
-      'ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic. Sign up at https://console.anthropic.com/',
-    );
-  }
+  console.log(`✓ CodeGuard AI provider: ${config.aiProvider}`);
 }
 
 export { requireEnv };

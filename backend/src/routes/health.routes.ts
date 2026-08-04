@@ -14,6 +14,7 @@ router.get('/health', (_req, res) => {
       status: 'healthy',
       aiProvider: config.demoMode ? 'demo' : config.aiProvider,
       demoMode: config.demoMode,
+      gatewayTokenPresent: config.gateway.token.length > 10,
       timestamp: new Date().toISOString(),
     },
   });

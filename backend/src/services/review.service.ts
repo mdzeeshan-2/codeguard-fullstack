@@ -61,47 +61,55 @@ const prAnalysisResultSchema = z.object({
 });
 
 export async function analyzeCode(code: string, language: string) {
-  if (config.demoMode) {
-    return {
-      result: mockCodeReview(code, language),
-      meta: { provider: 'demo', model: 'mock', latencyMs: 120 },
-    };
+  if (!config.demoMode) {
+    try {
+      const userPrompt = buildCodeReviewUserPrompt(code, language);
+      const aiResult = await aiClient.complete(CODE_REVIEW_SYSTEM_PROMPT, userPrompt);
+      const parsed = parseAiJson<unknown>(aiResult.content);
+      const validated = codeReviewResultSchema.parse(parsed);
+
+      return {
+        result: validated as CodeReviewResult,
+        meta: {
+          provider: aiResult.provider,
+          model: aiResult.model,
+          latencyMs: aiResult.latencyMs,
+        },
+      };
+    } catch (err) {
+      console.error('AI code review failed, falling back to mock:', err instanceof Error ? err.message : err);
+    }
   }
 
-  const userPrompt = buildCodeReviewUserPrompt(code, language);
-  const aiResult = await aiClient.complete(CODE_REVIEW_SYSTEM_PROMPT, userPrompt);
-  const parsed = parseAiJson<unknown>(aiResult.content);
-  const validated = codeReviewResultSchema.parse(parsed);
-
   return {
-    result: validated as CodeReviewResult,
-    meta: {
-      provider: aiResult.provider,
-      model: aiResult.model,
-      latencyMs: aiResult.latencyMs,
-    },
+    result: mockCodeReview(code, language),
+    meta: { provider: 'demo', model: 'mock', latencyMs: 120 },
   };
 }
 
 export async function analyzePullRequest(prUrl: string) {
-  if (config.demoMode) {
-    return {
-      result: mockPrAnalysis(prUrl),
-      meta: { provider: 'demo', model: 'mock', latencyMs: 95 },
-    };
+  if (!config.demoMode) {
+    try {
+      const userPrompt = buildPrAnalysisUserPrompt(prUrl);
+      const aiResult = await aiClient.complete(PR_ANALYSIS_SYSTEM_PROMPT, userPrompt);
+      const parsed = parseAiJson<unknown>(aiResult.content);
+      const validated = prAnalysisResultSchema.parse(parsed);
+
+      return {
+        result: validated as PrAnalysisResult,
+        meta: {
+          provider: aiResult.provider,
+          model: aiResult.model,
+          latencyMs: aiResult.latencyMs,
+        },
+      };
+    } catch (err) {
+      console.error('AI PR analysis failed, falling back to mock:', err instanceof Error ? err.message : err);
+    }
   }
 
-  const userPrompt = buildPrAnalysisUserPrompt(prUrl);
-  const aiResult = await aiClient.complete(PR_ANALYSIS_SYSTEM_PROMPT, userPrompt);
-  const parsed = parseAiJson<unknown>(aiResult.content);
-  const validated = prAnalysisResultSchema.parse(parsed);
-
   return {
-    result: validated as PrAnalysisResult,
-    meta: {
-      provider: aiResult.provider,
-      model: aiResult.model,
-      latencyMs: aiResult.latencyMs,
-    },
+    result: mockPrAnalysis(prUrl),
+    meta: { provider: 'demo', model: 'mock', latencyMs: 95 },
   };
 }

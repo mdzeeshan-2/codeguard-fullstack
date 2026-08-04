@@ -16,6 +16,76 @@ export interface AiProviderClient {
   complete(systemPrompt: string, userPrompt: string): Promise<AiCompletionResult>;
 }
 
+/** Models tried in order until one succeeds on the Vercel AI Gateway. */
+const GATEWAY_MODEL_CANDIDATES = [
+  config.gateway.model,
+  'openai/gpt-5.4',
+  'anthropic/claude-haiku-4.5',
+  'google/gemini-3-flash',
+];
+
+async function callGatewayModel(
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<AiCompletionResult> {
+  const start = Date.now();
+
+  const response = await fetch(`${config.gateway.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.gateway.token}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 4096,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`AI Gateway error (${response.status}, model=${model}): ${errorBody.slice(0, 500)}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error(`Empty response from AI Gateway (model=${model})`);
+  }
+
+  return {
+    content,
+    provider: 'vercel-ai-gateway',
+    model,
+    latencyMs: Date.now() - start,
+  };
+}
+
+async function callGateway(systemPrompt: string, userPrompt: string): Promise<AiCompletionResult> {
+  const models = [...new Set(GATEWAY_MODEL_CANDIDATES)];
+  let lastError: unknown;
+
+  for (const model of models) {
+    try {
+      return await callGatewayModel(model, systemPrompt, userPrompt);
+    } catch (err) {
+      lastError = err;
+      console.warn(`AI Gateway model ${model} failed, trying next.`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('All AI Gateway models failed');
+}
+
 async function callGemini(systemPrompt: string, userPrompt: string): Promise<AiCompletionResult> {
   const start = Date.now();
   const url = `${config.gemini.baseUrl}/models/${config.gemini.model}:generateContent?key=${config.gemini.apiKey}`;
@@ -100,7 +170,9 @@ export function createAiClient(): AiProviderClient {
   const complete =
     config.aiProvider === 'anthropic'
       ? callAnthropic
-      : callGemini;
+      : config.aiProvider === 'gemini'
+        ? callGemini
+        : callGateway;
 
   return { complete };
 }
